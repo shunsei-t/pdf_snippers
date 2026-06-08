@@ -1,0 +1,244 @@
+"""PDF Snippers - 手軽なPDF編集ツール"""
+
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from pdf_tools import delete_pages, insert_pdf, merge_pdfs, parse_page_numbers
+from pypdf import PdfReader
+
+
+class PdfSnippersApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("PDF Snippers")
+        self.minsize(520, 420)
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        notebook = ttk.Notebook(self)
+        notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+
+        self.delete_tab = ttk.Frame(notebook, padding=12)
+        self.merge_tab = ttk.Frame(notebook, padding=12)
+        self.insert_tab = ttk.Frame(notebook, padding=12)
+
+        notebook.add(self.delete_tab, text="ページ削除")
+        notebook.add(self.merge_tab, text="PDF結合")
+        notebook.add(self.insert_tab, text="PDF挿入")
+
+        self._build_delete_tab()
+        self._build_merge_tab()
+        self._build_insert_tab()
+
+    def _file_row(
+        self,
+        parent: ttk.Frame,
+        label: str,
+        variable: tk.StringVar,
+        row: int,
+        save: bool = False,
+    ) -> None:
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky=tk.W, pady=4)
+        entry = ttk.Entry(parent, textvariable=variable, width=48)
+        entry.grid(row=row, column=1, sticky=tk.EW, padx=(8, 4), pady=4)
+
+        def browse() -> None:
+            if save:
+                path = filedialog.asksaveasfilename(
+                    title=label,
+                    defaultextension=".pdf",
+                    filetypes=[("PDFファイル", "*.pdf"), ("すべてのファイル", "*.*")],
+                )
+            else:
+                path = filedialog.askopenfilename(
+                    title=label,
+                    filetypes=[("PDFファイル", "*.pdf"), ("すべてのファイル", "*.*")],
+                )
+            if path:
+                variable.set(path)
+
+        ttk.Button(parent, text="参照...", command=browse, width=8).grid(
+            row=row, column=2, pady=4
+        )
+        parent.columnconfigure(1, weight=1)
+
+    def _build_delete_tab(self) -> None:
+        self.delete_input = tk.StringVar()
+        self.delete_output = tk.StringVar()
+        self.delete_pages_text = tk.StringVar()
+        self.delete_info = tk.StringVar(value="PDFを選択するとページ数が表示されます")
+
+        self._file_row(self.delete_tab, "入力PDF", self.delete_input, 0)
+        self._file_row(self.delete_tab, "出力PDF", self.delete_output, 1, save=True)
+
+        ttk.Label(self.delete_tab, text="削除するページ").grid(
+            row=2, column=0, sticky=tk.W, pady=4
+        )
+        pages_entry = ttk.Entry(
+            self.delete_tab, textvariable=self.delete_pages_text, width=48
+        )
+        pages_entry.grid(row=2, column=1, sticky=tk.EW, padx=(8, 4), pady=4)
+        ttk.Label(
+            self.delete_tab,
+            text="例: 1,3,5-7 （1始まり、カンマ区切り）",
+            foreground="gray",
+        ).grid(row=3, column=1, sticky=tk.W, padx=(8, 0))
+
+        ttk.Label(self.delete_tab, textvariable=self.delete_info).grid(
+            row=4, column=0, columnspan=3, sticky=tk.W, pady=(8, 12)
+        )
+
+        ttk.Button(
+            self.delete_tab, text="ページを削除して保存", command=self._run_delete
+        ).grid(row=5, column=0, columnspan=3, sticky=tk.E)
+
+        self.delete_input.trace_add("write", self._update_delete_info)
+
+    def _build_merge_tab(self) -> None:
+        self.merge_first = tk.StringVar()
+        self.merge_second = tk.StringVar()
+        self.merge_output = tk.StringVar()
+
+        self._file_row(self.merge_tab, "1つ目のPDF", self.merge_first, 0)
+        self._file_row(self.merge_tab, "2つ目のPDF", self.merge_second, 1)
+        self._file_row(self.merge_tab, "出力PDF", self.merge_output, 2, save=True)
+
+        ttk.Label(
+            self.merge_tab,
+            text="1つ目のPDFの後ろに2つ目のPDFを連結します",
+            foreground="gray",
+        ).grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(8, 12))
+
+        ttk.Button(
+            self.merge_tab, text="PDFを結合して保存", command=self._run_merge
+        ).grid(row=4, column=0, columnspan=3, sticky=tk.E)
+
+    def _build_insert_tab(self) -> None:
+        self.insert_base = tk.StringVar()
+        self.insert_file = tk.StringVar()
+        self.insert_output = tk.StringVar()
+        self.insert_position = tk.StringVar(value="1")
+        self.insert_info = tk.StringVar(value="ベースPDFを選択すると挿入可能位置が表示されます")
+
+        self._file_row(self.insert_tab, "ベースPDF", self.insert_base, 0)
+        self._file_row(self.insert_tab, "挿入するPDF", self.insert_file, 1)
+        self._file_row(self.insert_tab, "出力PDF", self.insert_output, 2, save=True)
+
+        ttk.Label(self.insert_tab, text="挿入位置").grid(
+            row=3, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Entry(self.insert_tab, textvariable=self.insert_position, width=12).grid(
+            row=3, column=1, sticky=tk.W, padx=(8, 4), pady=4
+        )
+        ttk.Label(
+            self.insert_tab,
+            text="指定ページの直前に挿入（末尾なら 最終ページ+1）",
+            foreground="gray",
+        ).grid(row=4, column=1, sticky=tk.W, padx=(8, 0))
+
+        ttk.Label(self.insert_tab, textvariable=self.insert_info).grid(
+            row=5, column=0, columnspan=3, sticky=tk.W, pady=(8, 12)
+        )
+
+        ttk.Button(
+            self.insert_tab, text="PDFを挿入して保存", command=self._run_insert
+        ).grid(row=6, column=0, columnspan=3, sticky=tk.E)
+
+        self.insert_base.trace_add("write", self._update_insert_info)
+
+    def _update_delete_info(self, *_args: object) -> None:
+        path = self.delete_input.get().strip()
+        if not path:
+            self.delete_info.set("PDFを選択するとページ数が表示されます")
+            return
+        try:
+            reader = PdfReader(path)
+            total = len(reader.pages)
+            self.delete_info.set(f"総ページ数: {total}")
+        except Exception:
+            self.delete_info.set("PDFを読み込めませんでした")
+
+    def _update_insert_info(self, *_args: object) -> None:
+        path = self.insert_base.get().strip()
+        if not path:
+            self.insert_info.set("ベースPDFを選択すると挿入可能位置が表示されます")
+            return
+        try:
+            reader = PdfReader(path)
+            total = len(reader.pages)
+            self.insert_info.set(
+                f"ベースPDF: {total} ページ（挿入位置: 1 〜 {total + 1}）"
+            )
+        except Exception:
+            self.insert_info.set("ベースPDFを読み込めませんでした")
+
+    def _run_delete(self) -> None:
+        try:
+            input_path = self.delete_input.get().strip()
+            output_path = self.delete_output.get().strip()
+            pages_text = self.delete_pages_text.get().strip()
+
+            if not input_path or not output_path:
+                raise ValueError("入力PDFと出力PDFを指定してください")
+
+            reader = PdfReader(input_path)
+            pages = parse_page_numbers(pages_text, len(reader.pages))
+            remaining = delete_pages(input_path, output_path, pages)
+
+            messagebox.showinfo(
+                "完了",
+                f"{len(pages)} ページを削除しました。\n"
+                f"出力: {output_path}\n"
+                f"残りページ数: {remaining}",
+            )
+        except Exception as exc:
+            messagebox.showerror("エラー", str(exc))
+
+    def _run_merge(self) -> None:
+        try:
+            first = self.merge_first.get().strip()
+            second = self.merge_second.get().strip()
+            output = self.merge_output.get().strip()
+
+            if not first or not second or not output:
+                raise ValueError("すべてのファイルを指定してください")
+
+            total = merge_pdfs(first, second, output)
+            messagebox.showinfo(
+                "完了",
+                f"PDFを結合しました。\n出力: {output}\n総ページ数: {total}",
+            )
+        except Exception as exc:
+            messagebox.showerror("エラー", str(exc))
+
+    def _run_insert(self) -> None:
+        try:
+            base = self.insert_base.get().strip()
+            insert = self.insert_file.get().strip()
+            output = self.insert_output.get().strip()
+            position_text = self.insert_position.get().strip()
+
+            if not base or not insert or not output:
+                raise ValueError("すべてのファイルを指定してください")
+            if not position_text:
+                raise ValueError("挿入位置を入力してください")
+
+            position = int(position_text)
+            total = insert_pdf(base, insert, output, position)
+            messagebox.showinfo(
+                "完了",
+                f"PDFを挿入しました。\n出力: {output}\n総ページ数: {total}",
+            )
+        except ValueError as exc:
+            messagebox.showerror("エラー", str(exc))
+        except Exception as exc:
+            messagebox.showerror("エラー", str(exc))
+
+
+def main() -> None:
+    app = PdfSnippersApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()
