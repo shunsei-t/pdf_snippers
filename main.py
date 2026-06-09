@@ -3,7 +3,13 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from pdf_tools import delete_pages, insert_pdf, merge_pdfs, parse_page_numbers
+from pdf_tools import (
+    delete_pages,
+    extract_pages,
+    insert_pdf,
+    merge_pdfs,
+    parse_page_numbers,
+)
 from pypdf import PdfReader
 
 
@@ -19,14 +25,17 @@ class PdfSnippersApp(tk.Tk):
         notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
 
         self.delete_tab = ttk.Frame(notebook, padding=12)
+        self.extract_tab = ttk.Frame(notebook, padding=12)
         self.merge_tab = ttk.Frame(notebook, padding=12)
         self.insert_tab = ttk.Frame(notebook, padding=12)
 
         notebook.add(self.delete_tab, text="ページ削除")
+        notebook.add(self.extract_tab, text="ページ抽出")
         notebook.add(self.merge_tab, text="PDF結合")
         notebook.add(self.insert_tab, text="PDF挿入")
 
         self._build_delete_tab()
+        self._build_extract_tab()
         self._build_merge_tab()
         self._build_insert_tab()
 
@@ -94,6 +103,38 @@ class PdfSnippersApp(tk.Tk):
 
         self.delete_input.trace_add("write", self._update_delete_info)
 
+    def _build_extract_tab(self) -> None:
+        self.extract_input = tk.StringVar()
+        self.extract_output = tk.StringVar()
+        self.extract_pages_text = tk.StringVar()
+        self.extract_info = tk.StringVar(value="PDFを選択するとページ数が表示されます")
+
+        self._file_row(self.extract_tab, "入力PDF", self.extract_input, 0)
+        self._file_row(self.extract_tab, "出力PDF", self.extract_output, 1, save=True)
+
+        ttk.Label(self.extract_tab, text="抽出するページ").grid(
+            row=2, column=0, sticky=tk.W, pady=4
+        )
+        pages_entry = ttk.Entry(
+            self.extract_tab, textvariable=self.extract_pages_text, width=48
+        )
+        pages_entry.grid(row=2, column=1, sticky=tk.EW, padx=(8, 4), pady=4)
+        ttk.Label(
+            self.extract_tab,
+            text="例: 1,3,5-7 （1始まり、カンマ区切り）",
+            foreground="gray",
+        ).grid(row=3, column=1, sticky=tk.W, padx=(8, 0))
+
+        ttk.Label(self.extract_tab, textvariable=self.extract_info).grid(
+            row=4, column=0, columnspan=3, sticky=tk.W, pady=(8, 12)
+        )
+
+        ttk.Button(
+            self.extract_tab, text="ページを抽出して保存", command=self._run_extract
+        ).grid(row=5, column=0, columnspan=3, sticky=tk.E)
+
+        self.extract_input.trace_add("write", self._update_extract_info)
+
     def _build_merge_tab(self) -> None:
         self.merge_first = tk.StringVar()
         self.merge_second = tk.StringVar()
@@ -158,6 +199,18 @@ class PdfSnippersApp(tk.Tk):
         except Exception:
             self.delete_info.set("PDFを読み込めませんでした")
 
+    def _update_extract_info(self, *_args: object) -> None:
+        path = self.extract_input.get().strip()
+        if not path:
+            self.extract_info.set("PDFを選択するとページ数が表示されます")
+            return
+        try:
+            reader = PdfReader(path)
+            total = len(reader.pages)
+            self.extract_info.set(f"総ページ数: {total}")
+        except Exception:
+            self.extract_info.set("PDFを読み込めませんでした")
+
     def _update_insert_info(self, *_args: object) -> None:
         path = self.insert_base.get().strip()
         if not path:
@@ -190,6 +243,28 @@ class PdfSnippersApp(tk.Tk):
                 f"{len(pages)} ページを削除しました。\n"
                 f"出力: {output_path}\n"
                 f"残りページ数: {remaining}",
+            )
+        except Exception as exc:
+            messagebox.showerror("エラー", str(exc))
+
+    def _run_extract(self) -> None:
+        try:
+            input_path = self.extract_input.get().strip()
+            output_path = self.extract_output.get().strip()
+            pages_text = self.extract_pages_text.get().strip()
+
+            if not input_path or not output_path:
+                raise ValueError("入力PDFと出力PDFを指定してください")
+
+            reader = PdfReader(input_path)
+            pages = parse_page_numbers(pages_text, len(reader.pages))
+            extracted = extract_pages(input_path, output_path, pages)
+
+            messagebox.showinfo(
+                "完了",
+                f"{len(pages)} ページを抽出しました。\n"
+                f"出力: {output_path}\n"
+                f"出力ページ数: {extracted}",
             )
         except Exception as exc:
             messagebox.showerror("エラー", str(exc))

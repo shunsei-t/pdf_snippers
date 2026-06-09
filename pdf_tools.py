@@ -27,7 +27,7 @@ def parse_page_numbers(text: str, total_pages: int) -> list[int]:
     """「1,3,5-7」形式のページ指定を1始まりのページ番号リストに変換する。"""
     text = text.strip()
     if not text:
-        raise ValueError("削除するページ番号を入力してください")
+        raise ValueError("ページ番号を入力してください")
 
     pages: set[int] = set()
     for part in text.split(","):
@@ -73,6 +73,27 @@ def delete_pages(input_path: str, output_path: str, pages_to_delete: list[int]) 
     writer = PdfWriter()
     for i, page in enumerate(reader.pages, start=1):
         if i not in delete_set:
+            writer.add_page(page)
+
+    with open(dst, "wb") as f:
+        writer.write(f)
+
+    return len(writer.pages)
+
+
+def extract_pages(
+    input_path: str, output_path: str, pages_to_extract: list[int]
+) -> int:
+    """指定ページのみを抽出して新しいPDFを保存する。出力ページ数を返す。"""
+    src = _validate_input(input_path)
+    dst = _validate_output(output_path)
+
+    reader = PdfReader(str(src))
+    extract_set = set(pages_to_extract)
+
+    writer = PdfWriter()
+    for i, page in enumerate(reader.pages, start=1):
+        if i in extract_set:
             writer.add_page(page)
 
     with open(dst, "wb") as f:
