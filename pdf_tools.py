@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import fitz
 from pypdf import PdfReader, PdfWriter
 
 
@@ -156,3 +157,62 @@ def insert_pdf(
         writer.write(f)
 
     return len(writer.pages)
+
+
+def _validate_image_format(image_format: str) -> str:
+    fmt = image_format.lower().strip()
+    if fmt in ("jpg", "jpeg"):
+        return "jpg"
+    if fmt == "png":
+        return "png"
+    raise ValueError("画像形式は jpg または png を指定してください")
+
+
+def _validate_output_dir(path: str) -> Path:
+    p = Path(path)
+    if p.exists() and not p.is_dir():
+        raise ValueError(f"出力先はフォルダを指定してください: {path}")
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def pdf_to_images(
+    input_path: str,
+    output_dir: str,
+    image_format: str,
+    pages: list[int] | None = None,
+    dpi: int = 150,
+) -> list[str]:
+    """PDFの各ページを画像ファイルに変換する。保存したファイルパスのリストを返す。"""
+    src = _validate_input(input_path)
+    dst_dir = _validate_output_dir(output_dir)
+    ext = _validate_image_format(image_format)
+
+    if dpi < 72 or dpi > 600:
+        raise ValueError("解像度は 72 〜 600 DPI の範囲で指定してください")
+
+    doc = fitz.open(str(src))
+    try:
+        total = len(doc)
+        if pages is None:
+            page_nums = list(range(1, total + 1))
+        else:
+            page_nums = pages
+
+        zoom = dpi / 72
+        matrix = fitz.Matrix(zoom, zoom)
+        output_files: list[str] = []
+
+        for page_num in page_nums:
+            page = doc[page_num - 1]
+            pixmap = page.get_pixmap(matrix=matrix)
+            out_path = dst_dir / f"{src.stem}_{page_num:03d}.{ext}"
+            if ext == "jpg":
+                pixmap.save(str(out_path), output="jpeg", jpg_quality=90)
+            else:
+                pixmap.save(str(out_path))
+            output_files.append(str(out_path))
+
+        return output_files
+    finally:
+        doc.close()

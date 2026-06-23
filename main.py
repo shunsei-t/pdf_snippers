@@ -9,6 +9,7 @@ from pdf_tools import (
     insert_pdf,
     merge_pdfs,
     parse_page_numbers,
+    pdf_to_images,
 )
 from pypdf import PdfReader
 
@@ -28,16 +29,19 @@ class PdfSnippersApp(tk.Tk):
         self.extract_tab = ttk.Frame(notebook, padding=12)
         self.merge_tab = ttk.Frame(notebook, padding=12)
         self.insert_tab = ttk.Frame(notebook, padding=12)
+        self.convert_tab = ttk.Frame(notebook, padding=12)
 
         notebook.add(self.delete_tab, text="ページ削除")
         notebook.add(self.extract_tab, text="ページ抽出")
         notebook.add(self.merge_tab, text="PDF結合")
         notebook.add(self.insert_tab, text="PDF挿入")
+        notebook.add(self.convert_tab, text="画像変換")
 
         self._build_delete_tab()
         self._build_extract_tab()
         self._build_merge_tab()
         self._build_insert_tab()
+        self._build_convert_tab()
 
     def _file_row(
         self,
@@ -63,6 +67,24 @@ class PdfSnippersApp(tk.Tk):
                     title=label,
                     filetypes=[("PDFファイル", "*.pdf"), ("すべてのファイル", "*.*")],
                 )
+            if path:
+                variable.set(path)
+
+        ttk.Button(parent, text="参照...", command=browse, width=8).grid(
+            row=row, column=2, pady=4
+        )
+        parent.columnconfigure(1, weight=1)
+
+    def _dir_row(
+        self, parent: ttk.Frame, label: str, variable: tk.StringVar, row: int
+    ) -> None:
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky=tk.W, pady=4)
+        ttk.Entry(parent, textvariable=variable, width=48).grid(
+            row=row, column=1, sticky=tk.EW, padx=(8, 4), pady=4
+        )
+
+        def browse() -> None:
+            path = filedialog.askdirectory(title=label)
             if path:
                 variable.set(path)
 
@@ -187,6 +209,50 @@ class PdfSnippersApp(tk.Tk):
 
         self.insert_base.trace_add("write", self._update_insert_info)
 
+    def _build_convert_tab(self) -> None:
+        self.convert_input = tk.StringVar()
+        self.convert_output_dir = tk.StringVar()
+        self.convert_pages_text = tk.StringVar()
+        self.convert_format = tk.StringVar(value="png")
+        self.convert_info = tk.StringVar(value="PDFを選択するとページ数が表示されます")
+
+        self._file_row(self.convert_tab, "入力PDF", self.convert_input, 0)
+        self._dir_row(self.convert_tab, "出力フォルダ", self.convert_output_dir, 1)
+
+        ttk.Label(self.convert_tab, text="画像形式").grid(
+            row=2, column=0, sticky=tk.W, pady=4
+        )
+        format_frame = ttk.Frame(self.convert_tab)
+        format_frame.grid(row=2, column=1, sticky=tk.W, padx=(8, 4), pady=4)
+        ttk.Radiobutton(
+            format_frame, text="PNG", variable=self.convert_format, value="png"
+        ).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Radiobutton(
+            format_frame, text="JPEG", variable=self.convert_format, value="jpg"
+        ).pack(side=tk.LEFT)
+
+        ttk.Label(self.convert_tab, text="変換するページ").grid(
+            row=3, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Entry(
+            self.convert_tab, textvariable=self.convert_pages_text, width=48
+        ).grid(row=3, column=1, sticky=tk.EW, padx=(8, 4), pady=4)
+        ttk.Label(
+            self.convert_tab,
+            text="空欄なら全ページ。例: 1,3,5-7",
+            foreground="gray",
+        ).grid(row=4, column=1, sticky=tk.W, padx=(8, 0))
+
+        ttk.Label(self.convert_tab, textvariable=self.convert_info).grid(
+            row=5, column=0, columnspan=3, sticky=tk.W, pady=(8, 12)
+        )
+
+        ttk.Button(
+            self.convert_tab, text="画像に変換して保存", command=self._run_convert
+        ).grid(row=6, column=0, columnspan=3, sticky=tk.E)
+
+        self.convert_input.trace_add("write", self._update_convert_info)
+
     def _update_delete_info(self, *_args: object) -> None:
         path = self.delete_input.get().strip()
         if not path:
@@ -224,6 +290,20 @@ class PdfSnippersApp(tk.Tk):
             )
         except Exception:
             self.insert_info.set("ベースPDFを読み込めませんでした")
+
+    def _update_convert_info(self, *_args: object) -> None:
+        path = self.convert_input.get().strip()
+        if not path:
+            self.convert_info.set("PDFを選択するとページ数が表示されます")
+            return
+        try:
+            reader = PdfReader(path)
+            total = len(reader.pages)
+            self.convert_info.set(
+                f"総ページ数: {total}（ファイル名は「元の名前_001.拡張子」形式）"
+            )
+        except Exception:
+            self.convert_info.set("PDFを読み込めませんでした")
 
     def _run_delete(self) -> None:
         try:
@@ -306,6 +386,37 @@ class PdfSnippersApp(tk.Tk):
             )
         except ValueError as exc:
             messagebox.showerror("エラー", str(exc))
+        except Exception as exc:
+            messagebox.showerror("エラー", str(exc))
+
+    def _run_convert(self) -> None:
+        try:
+            input_path = self.convert_input.get().strip()
+            output_dir = self.convert_output_dir.get().strip()
+            pages_text = self.convert_pages_text.get().strip()
+            image_format = self.convert_format.get()
+
+            if not input_path or not output_dir:
+                raise ValueError("入力PDFと出力フォルダを指定してください")
+
+            reader = PdfReader(input_path)
+            total = len(reader.pages)
+            pages = (
+                parse_page_numbers(pages_text, total) if pages_text else None
+            )
+            output_files = pdf_to_images(
+                input_path, output_dir, image_format, pages=pages
+            )
+
+            preview = "\n".join(output_files[:5])
+            if len(output_files) > 5:
+                preview += f"\n... 他 {len(output_files) - 5} 件"
+
+            messagebox.showinfo(
+                "完了",
+                f"{len(output_files)} 件の画像を保存しました。\n"
+                f"出力フォルダ: {output_dir}\n\n{preview}",
+            )
         except Exception as exc:
             messagebox.showerror("エラー", str(exc))
 
