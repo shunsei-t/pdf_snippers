@@ -103,14 +103,18 @@ def extract_pages(
     return len(writer.pages)
 
 
-def merge_pdfs(first_path: str, second_path: str, output_path: str) -> int:
-    """2つのPDFを順に結合する。出力ページ数を返す。"""
-    first = _validate_input(first_path)
-    second = _validate_input(second_path)
+def merge_pdfs(input_paths: list[str], output_path: str) -> int:
+    """複数のPDFを順に結合する（最大4つ）。出力ページ数を返す。"""
+    if len(input_paths) < 2:
+        raise ValueError("結合するPDFは2つ以上指定してください")
+    if len(input_paths) > 4:
+        raise ValueError("結合できるPDFは最大4つまでです")
+
+    paths = [_validate_input(p) for p in input_paths]
     dst = _validate_output(output_path)
 
     writer = PdfWriter()
-    for path in (first, second):
+    for path in paths:
         reader = PdfReader(str(path))
         for page in reader.pages:
             writer.add_page(page)

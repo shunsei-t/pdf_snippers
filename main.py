@@ -158,23 +158,28 @@ class PdfSnippersApp(tk.Tk):
         self.extract_input.trace_add("write", self._update_extract_info)
 
     def _build_merge_tab(self) -> None:
-        self.merge_first = tk.StringVar()
-        self.merge_second = tk.StringVar()
+        self.merge_inputs = [tk.StringVar() for _ in range(4)]
         self.merge_output = tk.StringVar()
 
-        self._file_row(self.merge_tab, "1つ目のPDF", self.merge_first, 0)
-        self._file_row(self.merge_tab, "2つ目のPDF", self.merge_second, 1)
-        self._file_row(self.merge_tab, "出力PDF", self.merge_output, 2, save=True)
+        labels = (
+            "1つ目のPDF",
+            "2つ目のPDF",
+            "3つ目のPDF（任意）",
+            "4つ目のPDF（任意）",
+        )
+        for i, label in enumerate(labels):
+            self._file_row(self.merge_tab, label, self.merge_inputs[i], i)
+        self._file_row(self.merge_tab, "出力PDF", self.merge_output, 4, save=True)
 
         ttk.Label(
             self.merge_tab,
-            text="1つ目のPDFの後ろに2つ目のPDFを連結します",
+            text="上から順にPDFを連結します（3・4つ目は任意）",
             foreground="gray",
-        ).grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(8, 12))
+        ).grid(row=5, column=0, columnspan=3, sticky=tk.W, pady=(8, 12))
 
         ttk.Button(
             self.merge_tab, text="PDFを結合して保存", command=self._run_merge
-        ).grid(row=4, column=0, columnspan=3, sticky=tk.E)
+        ).grid(row=6, column=0, columnspan=3, sticky=tk.E)
 
     def _build_insert_tab(self) -> None:
         self.insert_base = tk.StringVar()
@@ -351,17 +356,24 @@ class PdfSnippersApp(tk.Tk):
 
     def _run_merge(self) -> None:
         try:
-            first = self.merge_first.get().strip()
-            second = self.merge_second.get().strip()
+            paths = [v.get().strip() for v in self.merge_inputs]
             output = self.merge_output.get().strip()
 
-            if not first or not second or not output:
-                raise ValueError("すべてのファイルを指定してください")
+            if not output:
+                raise ValueError("出力PDFを指定してください")
+            if not paths[0] or not paths[1]:
+                raise ValueError("1つ目と2つ目のPDFを指定してください")
+            for i, path in enumerate(paths):
+                if not path and any(paths[j] for j in range(i + 1, len(paths))):
+                    raise ValueError("PDFは上から順に指定してください（空欄を挟めません）")
 
-            total = merge_pdfs(first, second, output)
+            active_paths = [p for p in paths if p]
+            total = merge_pdfs(active_paths, output)
             messagebox.showinfo(
                 "完了",
-                f"PDFを結合しました。\n出力: {output}\n総ページ数: {total}",
+                f"{len(active_paths)} 個のPDFを結合しました。\n"
+                f"出力: {output}\n"
+                f"総ページ数: {total}",
             )
         except Exception as exc:
             messagebox.showerror("エラー", str(exc))
